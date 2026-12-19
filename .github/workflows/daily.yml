@@ -1,0 +1,39 @@
+name: Daily GitHub statistics
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/daily.yml']
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: daily-stats
+jobs:
+  snapshot:
+    if: github.repository == 'ardagumusell/daily-stats' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Record public profile statistics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Europe/Istanbul
+        run: |
+          set -euo pipefail
+          day=$(date +%F)
+          file=profile-history.csv
+          if [[ ! -f "$file" ]]; then
+            echo 'date,public_repos,followers,following' > "$file"
+          fi
+          if grep -q "^$day," "$file"; then exit 0; fi
+          data=$(gh api users/ardagumusell)
+          id=$(jq -er '.id' <<< "$data")
+          jq -er --arg day "$day" '[$day,.public_repos,.followers,.following] | @csv' <<< "$data" | tr -d '"' >> "$file"
+          git config user.name ardagumusell
+          git config user.email "${id}+ardagumusell@users.noreply.github.com"
+          git add -- "$file"
+          git commit -m "Automated profile snapshot $day"
+          git push
+
